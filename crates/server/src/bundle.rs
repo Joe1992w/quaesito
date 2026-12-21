@@ -93,7 +93,9 @@ pub async fn import(
     consent: bool,
     mut on_media: impl FnMut(usize, usize),
 ) -> anyhow::Result<Imported> {
+    check_size(bytes.len() as u64, limits.import, "Quiz import")?;
     if !bytes.starts_with(b"PK\x03\x04") {
+        check_size(bytes.len() as u64, MAX_QUIZ_BYTES, QUIZ_FILE)?;
         return Ok(match parse(&bytes)? {
             Parsed {
                 warning: Some(warning),
@@ -103,7 +105,9 @@ pub async fn import(
         });
     }
     let largest = limits.picture.max(limits.audio).max(limits.video);
-    let (parsed, files) = tokio::task::spawn_blocking(move || unpack(bytes, largest)).await??;
+    let total_limit = limits.import;
+    let (parsed, files) =
+        tokio::task::spawn_blocking(move || unpack(bytes, largest, total_limit)).await??;
     let mut quiz = match parsed {
         Parsed {
             warning: Some(warning),
@@ -252,14 +256,18 @@ fn check_size(size: u64, limit: u64, name: &str) -> anyhow::Result<()> {
 }
 
 /// The quiz and the bundled media it refers to, each file at most `limit` bytes.
-fn unpack(bytes: Vec<u8>, limit: u64) -> anyhow::Result<(Parsed, MediaFiles)> {
+fn unpack(bytes: Vec<u8>, limit: u64, total_limit: u64) -> anyhow::Result<(Parsed, MediaFiles)> {
     let mut archive = ZipArchive::new(Cursor::new(bytes)).context("Not a quiz bundle")?;
-    let json = read_entry(&mut archive, QUIZ_FILE, MAX_QUIZ_BYTES)?
+    let json = read_entry(&mut archive, QUIZ_FILE, MAX_QUIZ_BYTES.min(total_limit))?
         .context("The bundle has no quiz.json")?;
+    let mut remaining = total_limit - json.len() as u64;
     let parsed = parse(&json)?;
     let mut files = Vec::new();
     for name in parsed.quiz.media() {
-        if let Some(bytes) = read_entry(&mut archive, &format!("media/{name}"), limit)? {
+        if let Some(bytes) =
+            read_entry(&mut archive, &format!("media/{name}"), limit.min(remaining))?
+        {
+            remaining -= bytes.len() as u64;
             files.push((name, bytes));
         }
     }
@@ -353,6 +361,16 @@ mod tests {
         };
 
         let bytes = export(&quiz, &store).await.unwrap();
+        let (_, files) = unpack(bytes.clone(), u64::MAX - 1, u64::MAX - 1).unwrap();
+        let mut archive = ZipArchive::new(Cursor::new(&bytes)).unwrap();
+        let json_size = archive.by_name(QUIZ_FILE).unwrap().size();
+        let expanded_size = json_size
+            + files
+                .iter()
+                .map(|(_, bytes)| bytes.len() as u64)
+                .sum::<u64>();
+        assert!(unpack(bytes.clone(), expanded_size, expanded_size - 1).is_err());
+        assert!(unpack(bytes.clone(), expanded_size, expanded_size).is_ok());
         let mut progress = Vec::new();
         let imported = quiz_of(
             import(bytes, &store, &limits(), false, |done, total| {

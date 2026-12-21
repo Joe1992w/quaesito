@@ -30,7 +30,7 @@ scripts set sensible defaults; set the variables before starting to change them:
 | `QUAESITO_MAX_PICTURE_MB` | `15` | largest picture upload |
 | `QUAESITO_MAX_AUDIO_MB` | `40` | largest soundtrack upload |
 | `QUAESITO_MAX_VIDEO_MB` | `200` | largest video upload |
-| `QUAESITO_MAX_IMPORT_MB` | `500` | largest quiz bundle to import (media included) |
+| `QUAESITO_MAX_IMPORT_MB` | `500` | largest quiz bundle to import, including the total decompressed quiz and referenced media |
 
 The defaults above are the start scripts'. The server program on its own (`server`, or
 `server.exe` on Windows, started without a start script) listens on `127.0.0.1` only, and keeps
