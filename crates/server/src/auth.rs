@@ -152,13 +152,23 @@ impl Auth {
 
 /// Writes a file only its owner can read (on Unix): it holds login tokens.
 fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
-    std::fs::write(path, bytes)?;
+    use std::io::Write;
+
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
     }
-    Ok(())
+    file.set_len(0)?;
+    file.write_all(bytes)
 }
 
 #[cfg(test)]
@@ -200,6 +210,14 @@ mod tests {
         };
         let token = auth.login("secret").unwrap();
         let tokens: Vec<Login> = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
         assert_eq!(tokens.len(), 1);
         assert_eq!(tokens[0].token, token);
         for _ in 0..MAX_TOKENS {

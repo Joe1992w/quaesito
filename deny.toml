@@ -4,7 +4,10 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
-ignore = []
+ignore = [
+    { id = "RUSTSEC-2026-0253", reason = "Dioxus 0.7.10 requires lru 0.16; its cache uses String keys with non-panicking Drop. Reassess on every Dioxus update." },
+    { id = "RUSTSEC-2026-0543", reason = "Chrono is an unmaintained transitive dependency of Dioxus 0.7.10. Track upstream migration and reassess on every Dioxus update." },
+]
 
 [licenses]
 version = 2
